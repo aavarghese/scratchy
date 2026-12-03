@@ -19,6 +19,8 @@ pub mod forward;
 pub mod mtl4;
 pub mod pool;
 pub mod runtime;
+#[cfg(test)]
+mod test_support;
 pub mod worker;
 
 /// Re-export of `crate::quantized::ScaleDtype` so the
