@@ -1097,12 +1097,14 @@ vllm_metal_ready() { echo /v1/models; }
 # exactly what the variant set. A variant is one of those per-model settings
 # (model_settings.json), not a flag, so each writes its own before it starts
 # (omlx_settings); a variant with nothing to set for a model does not serve it.
+# oMLX keeps an fp16 KV cache for a model with multi-head latent attention whatever scheme is
+# set, so the KV variants do not serve one: they would be oMLX as shipped under another name.
 omlx_model()    { echo "$2"; }
-omlx_tq_model() { echo "$2"; }
-omlx_kv8_model() { echo "$2"; }
+omlx_tq_model() { model_mla "$2" || echo "$2"; }
+omlx_kv8_model() { model_mla "$2" || echo "$2"; }
 omlx_spec_model() { if [[ -n "$(omlx_draft "$1")" ]]; then echo "$2"; fi; }
-omlx_kv8_spec_model() { omlx_spec_model "$@"; }
-omlx_tq_spec_model() { omlx_spec_model "$@"; }
+omlx_kv8_spec_model() { model_mla "$2" || omlx_spec_model "$@"; }
+omlx_tq_spec_model() { model_mla "$2" || omlx_spec_model "$@"; }
 omlx_serve() { # base-dir PAR
     local x=""; (( $2 )) && x=" --max-concurrent-requests $2"
     # Prefill keepalives as SSE comments: since 0.7.3 (jundot/omlx#4797) its default keepalive
@@ -1230,6 +1232,18 @@ for c in glob.glob(os.path.join(hub, "models--" + sys.argv[1].replace("/", "--")
     print(t.get("max_position_embeddings") or d.get("max_position_embeddings") or 0); break
 else:
     print(0)
+PY
+}
+# Whether the model uses multi-head latent attention: its downloaded config.json sets
+# kv_lora_rank, as oMLX tells.
+model_mla() { # hf id
+    python3 - "$1" <<'PY' 2>/dev/null
+import glob, json, os, sys
+hub = os.path.join(os.environ.get("HF_HOME", os.path.expanduser("~/.cache/huggingface")), "hub")
+for c in glob.glob(os.path.join(hub, "models--" + sys.argv[1].replace("/", "--"), "snapshots", "*", "config.json")):
+    d = json.load(open(c))
+    sys.exit(0 if isinstance(d.get("text_config", d).get("kv_lora_rank"), int) else 1)
+sys.exit(1)
 PY
 }
 
